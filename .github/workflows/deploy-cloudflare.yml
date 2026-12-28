@@ -37,11 +37,28 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Typecheck
-        run: pnpm typecheck
+      - name: Check and build Worker
+        run: |
+          pnpm check
+          pnpm exec opennextjs-cloudflare build
+
+      - name: Smoke test the built Worker before deployment
+        env:
+          CLOUDFLARE_API_TOKEN: ""
+        run: |
+          pnpm db:migrate:local
+          pnpm exec wrangler dev --local --ip 127.0.0.1 --port 8787 \
+            --var "BETTER_AUTH_SECRET:$(openssl rand -hex 32)" &
+          worker=$!
+          trap 'kill "$worker" 2>/dev/null || true' EXIT
+          base=http://127.0.0.1:8787
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 2 --max-time 15 "$base/api/mcp" -o "$RUNNER_TEMP/mcp.json"
+          jq -e --arg version "$(node -p "require('./package.json').version")" \
+            '.ok and .version == $version and any(.tools[]; .name == "admin_issue_student_pass")' "$RUNNER_TEMP/mcp.json"
+          curl -fsS --max-time 15 "$base/courses" -o /dev/null
 
       - name: Apply D1 migrations
         run: pnpm db:migrate:remote
 
       - name: Deploy to Cloudflare Workers
-        run: pnpm run deploy
+        run: pnpm exec opennextjs-cloudflare deploy
