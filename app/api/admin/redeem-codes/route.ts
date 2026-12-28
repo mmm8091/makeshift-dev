@@ -3,8 +3,8 @@ import { eq, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { profiles, redeemCodes } from "@/db/schema";
 import { createAuth } from "@/lib/auth";
-import { generateRedeemCode, hashRedeemCode } from "@/lib/redeem-codes";
-import { getClientIp, requireRateLimit } from "@/lib/rate-limit";
+import { issueRedeemCodes, limitAdminRedeem } from "@/lib/redeem-code-admin";
+import { getClientIp } from "@/lib/rate-limit";
 
 type GenerateRedeemCodesBody = {
   count?: unknown;
@@ -24,7 +24,7 @@ export async function GET(request: Request) {
   const context = await getAdminContext(request);
   if (!context) return Response.json({ error: "需要管理员权限" }, { status: 403 });
 
-  const limit = await limitAdminRedeem(request, context.env, context.session.user.id);
+  const limit = await limitAdminRedeem(context.env, context.session.user.id, getClientIp(request));
   if (limit) return limit;
 
   const db = getDb(context.env);
@@ -62,7 +62,7 @@ export async function POST(request: Request) {
   const context = await getAdminContext(request);
   if (!context) return Response.json({ error: "需要管理员权限" }, { status: 403 });
 
-  const limit = await limitAdminRedeem(request, context.env, context.session.user.id);
+  const limit = await limitAdminRedeem(context.env, context.session.user.id, getClientIp(request));
   if (limit) return limit;
 
   const body = (await request.json().catch(() => null)) as
@@ -73,40 +73,15 @@ export async function POST(request: Request) {
     return Response.json({ error: parsed.error }, { status: 400 });
   }
 
-  const db = getDb(context.env);
-  const codes: string[] = [];
-  const rows = [];
-
-  for (let index = 0; index < parsed.count; index += 1) {
-    const code = generateRedeemCode();
-    codes.push(code);
-    rows.push({
-      id: crypto.randomUUID(),
-      codeHash: await hashRedeemCode(context.env, code),
-      batchId: parsed.batchId,
-      entitlementScope: parsed.scope,
-      maxUses: parsed.maxUses,
-      expiresAt: parsed.expiresAt,
-      createdBy: context.session.user.id,
-    });
-  }
-
-  await db.insert(redeemCodes).values(rows);
-
-  return Response.json({
-    batchId: parsed.batchId,
-    scope: parsed.scope,
-    maxUses: parsed.maxUses,
-    expiresAt: parsed.expiresAt?.toISOString() ?? null,
-    codes,
-  });
+  const batch = await issueRedeemCodes(context.env, context.session.user.id, parsed);
+  return Response.json(batch, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function PATCH(request: Request) {
   const context = await getAdminContext(request);
   if (!context) return Response.json({ error: "需要管理员权限" }, { status: 403 });
 
-  const limit = await limitAdminRedeem(request, context.env, context.session.user.id);
+  const limit = await limitAdminRedeem(context.env, context.session.user.id, getClientIp(request));
   if (limit) return limit;
 
   const body = (await request.json().catch(() => null)) as
@@ -196,27 +171,4 @@ function parseGenerateBody(body: GenerateRedeemCodesBody | null) {
   }
 
   return { count, scope, maxUses, batchId, expiresAt };
-}
-
-async function limitAdminRedeem(
-  request: Request,
-  env: CloudflareEnv,
-  userId: string,
-) {
-  const byIp = await requireRateLimit({
-    env,
-    namespace: "admin:redeem-codes:ip",
-    key: getClientIp(request),
-    limit: 80,
-    windowMs: 60 * 60_000,
-  });
-  if (byIp) return byIp;
-
-  return requireRateLimit({
-    env,
-    namespace: "admin:redeem-codes:user",
-    key: userId,
-    limit: 50,
-    windowMs: 60 * 60_000,
-  });
 }

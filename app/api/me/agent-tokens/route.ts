@@ -1,6 +1,7 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { createAuth } from "@/lib/auth";
 import {
+  AgentScopeDeniedError,
   createAgentAccessToken,
   listAgentAccessTokens,
   parseAgentAccessScopes,
@@ -55,9 +56,10 @@ export async function POST(request: Request) {
 
     return Response.json(result);
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "无法创建 Agent 访问令牌";
-    return Response.json({ error: message }, { status: 400 });
+    if (error instanceof AgentScopeDeniedError) {
+      return Response.json({ error: error.message }, { status: 403 });
+    }
+    return Response.json({ error: "无法创建 Agent 访问令牌" }, { status: 400 });
   }
 }
 

@@ -11,6 +11,11 @@
 
 ## [未发布]
 
+## [0.4.2] - 2026-12-28
+
+- 管理员可在 Agent 访问令牌页单独授权「发放新生卡密」，通过 MCP 的 `admin_issue_student_pass` 一次生成一张单次兑换的学员通行证。
+- 发卡与网页后台共用限流和批次管理。同一请求编号只生成一张卡，明文仅首次返回。详见 [MCP 发卡说明](docs/agents/mcp-agent-access.md)。
+
 ## [0.4.1] - 2026-07-04
 
 课程反馈与论坛互动上线版：这版把课程页、论坛、用户中心、每日摘要和 MCP 接在一起，让真实学员能在每节课下反馈状态、把反馈同步到课程讨论帖，并围绕关注帖收到次日摘要。
@@ -211,7 +216,8 @@ Agent 接入首版：让学员可以把自己的课程和论坛权限授权给 A
 - ADR：D1 与账号基础、暖纸墨绿 UI 方向、Cloudflare 自定义域入口、DirectMail 邮箱 OTP、论坛与 Agent 接入模型。
 - 产品技术方案、插画美术规范、论坛 v1 实现规格，以及协作 / 触发标签 / 领域等 agent 工作规则。
 
-[未发布]: https://github.com/mmm8091/makeshift-dev/compare/v0.4.1...HEAD
+[未发布]: https://github.com/mmm8091/makeshift-dev/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/mmm8091/makeshift-dev/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/mmm8091/makeshift-dev/compare/v0.3.2...v0.4.1
 [0.3.2]: https://github.com/mmm8091/makeshift-dev/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/mmm8091/makeshift-dev/compare/v0.3.0...v0.3.1

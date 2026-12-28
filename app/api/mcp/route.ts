@@ -18,6 +18,7 @@ import {
   getPublicCourseMarkdown,
 } from "@/lib/content";
 import {
+  DEFAULT_COURSE_ENTITLEMENT,
   getCourse,
   mergeArticlesWithDbCourses,
   type CourseEntry,
@@ -43,6 +44,7 @@ import {
   type FeedbackStatus,
 } from "@/lib/course-feedback";
 import { consumeRateLimit, getClientIp, requireRateLimit } from "@/lib/rate-limit";
+import { issueRedeemCodes, limitAdminRedeem } from "@/lib/redeem-code-admin";
 import { APP_VERSION } from "@/lib/site";
 
 type JsonRpcRequest = {
@@ -64,7 +66,10 @@ type ToolDefinition = {
   requiredScope?: AgentAccessScope;
   admin?: boolean;
   write?: boolean;
+  inputSchema?: Record<string, unknown>;
 };
+
+const REQUEST_ID_PATTERN = "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$";
 
 const TOOL_DEFINITIONS: ToolDefinition[] = [
   { name: "health_check", description: "检查 MCP 入口健康状态" },
@@ -169,6 +174,21 @@ const TOOL_DEFINITIONS: ToolDefinition[] = [
     write: true,
   },
   {
+    name: "admin_issue_student_pass",
+    description: "管理员按明确请求发一张单次、不过期的学员通行证。明文仅返回一次。每次新发卡生成一个随机 UUID v4，重试必须沿用原 requestId。",
+    requiredScope: "admin:issue-pass",
+    admin: true,
+    write: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        requestId: { type: "string", pattern: REQUEST_ID_PATTERN, description: "本次发卡的随机小写 UUID v4，重试复用" },
+      },
+      required: ["requestId"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "admin_audit_tail",
     description: "管理员查看最近 Agent 访问审计元数据",
     requiredScope: "mcp:read",
@@ -259,7 +279,7 @@ export async function POST(request: Request) {
       tools: TOOL_DEFINITIONS.map((tool) => ({
         name: tool.name,
         description: tool.description,
-        inputSchema: { type: "object", additionalProperties: true },
+        inputSchema: tool.inputSchema ?? { type: "object", additionalProperties: true },
       })),
     });
   }
@@ -323,7 +343,10 @@ export async function POST(request: Request) {
   }
 
   const rateLimited = await limitMcpCall(env, auth.context, tool.write === true);
-  if (rateLimited) {
+  const cardLimit = !rateLimited && tool.name === "admin_issue_student_pass"
+    ? await limitAdminRedeem(env, auth.context.userId, ip)
+    : null;
+  if (rateLimited || cardLimit) {
     await audit(env, auth.context, tool, "rate_limited", ip, userAgent);
     return jsonOrDirectError(rpc, "请求太频繁了，稍后再试", 429);
   }
@@ -338,7 +361,9 @@ export async function POST(request: Request) {
       userAgent,
     });
     await audit(env, auth.context, tool, outcomeFromResult(result), ip, userAgent);
-    return jsonOrDirectResult(rpc, result);
+    const response = jsonOrDirectResult(rpc, result);
+    response.headers.set("Cache-Control", "no-store");
+    return response;
   } catch (error) {
     await audit(env, auth.context, tool, "error", ip, userAgent);
     if (error instanceof ToolError) {
@@ -501,6 +526,27 @@ async function runTool({
         viewer: forumViewer(context),
         commentId: getString(args, "commentId"),
       });
+    case "admin_issue_student_pass": {
+      assertContext(context);
+      const { requestId } = args;
+      if (Object.keys(args).length !== 1 || typeof requestId !== "string" ||
+          !new RegExp(REQUEST_ID_PATTERN).test(requestId)) {
+        throw new ToolError("请仅提供 requestId，格式为小写 UUID v4");
+      }
+      const batchId = `mcp-${requestId}`;
+      const batch = await issueRedeemCodes(env, context.userId, {
+        requestId,
+        batchId,
+        count: 1,
+        scope: DEFAULT_COURSE_ENTITLEMENT,
+        maxUses: 1,
+        expiresAt: null,
+      });
+      if (!batch) {
+        throw new ToolError(`批次 ${batchId} 已生成，无法再次查看明文。若明文丢失，请先在卡密后台核实并禁用该批次。`, 409);
+      }
+      return batch;
+    }
     case "admin_audit_tail":
       return listAgentAccessAuditTail({
         env,

@@ -10,6 +10,7 @@ import {
 } from "@/db/schema";
 import {
   CAPABILITY_SCOPES,
+  hasActiveEntitlement,
   listActiveEntitlementScopes,
 } from "@/lib/entitlements";
 
@@ -25,6 +26,7 @@ export const AGENT_ACCESS_SCOPES = [
   "mcp:write",
   "api:read",
   "api:write",
+  "admin:issue-pass",
 ] as const;
 
 export type AgentAccessScope = (typeof AGENT_ACCESS_SCOPES)[number];
@@ -168,11 +170,16 @@ export async function hashAgentAuditValue(
   return hashWithAgentPepper(env, value);
 }
 
+export class AgentScopeDeniedError extends Error {}
+
 export async function canIssueStudentPasses(
-  _env: CloudflareEnv,
-  _userId: string,
+  env: CloudflareEnv,
+  userId: string,
 ): Promise<boolean> {
-  return false;
+  const db = getDb(env);
+  const [profile] = await db.select({ role: profiles.role })
+    .from(profiles).where(eq(profiles.userId, userId)).limit(1);
+  return profile?.role === "admin" && hasActiveEntitlement(db, userId, CAPABILITY_SCOPES.mcpWrite);
 }
 
 export async function createAgentAccessToken({
@@ -193,6 +200,9 @@ export async function createAgentAccessToken({
 
   const cleanScopes = normalizeScopes(scopes);
   if (cleanScopes.length === 0) throw new Error("At least one scope is required");
+  if (cleanScopes.includes("admin:issue-pass") && !(await canIssueStudentPasses(env, userId))) {
+    throw new AgentScopeDeniedError("发卡权限仅限具备 MCP 写入权益的管理员");
+  }
 
   const plainToken = randomToken();
   const row = {
@@ -270,6 +280,7 @@ function capabilityScopesFor(scope: AgentAccessScope): readonly string[] {
     case "mcp:read":
       return CAPABILITY_SCOPES.mcpRead;
     case "mcp:write":
+    case "admin:issue-pass":
       return CAPABILITY_SCOPES.mcpWrite;
     case "api:read":
       return CAPABILITY_SCOPES.apiRead;
@@ -297,6 +308,7 @@ async function loadTokenContext(
   const scopes = parseStoredScopes(row.scopes);
   const activeEntitlementScopes = await listActiveEntitlementScopes(db, row.userId);
   const grantedScopes = scopes.filter((scope) =>
+    (scope !== "admin:issue-pass" || row.role === "admin") &&
     hasCapability(activeEntitlementScopes, scope),
   );
 

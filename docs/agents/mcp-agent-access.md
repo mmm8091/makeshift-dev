@@ -97,8 +97,17 @@ Codex 设置界面可用等价配置：
 - `admin_audit_tail`
 - `admin_token_inspect`
 - `admin_user_lookup`
+- `admin_issue_student_pass`
 
 旧点号工具名仍作为直接 HTTP 调用兼容别名保留，但新客户端配置和文档统一使用下划线工具名。
+
+## 管理员给新生发一张卡
+
+用具备有效 MCP 写入权益的管理员账号打开 [Agent 访问令牌](https://makeshift-dev.digitalleft.org/me/agent-tokens)，新建令牌时单独勾选「发放新生卡密」(`admin:issue-pass`)，在 MCP 客户端更新凭证并重新连接。默认的发帖回帖权限不能发卡。
+
+在私密会话中说「给新生发一张识字班卡密」。客户端调用 `admin_issue_student_pass`，唯一参数 `requestId` 为每次发卡新生成的小写随机 UUID v4。成功结果中 `codes[0]` 是一张只能兑换一次、无兑换截止日期的 `course:full` 卡密。服务器只在此次响应返回明文，注意客户端可能保留会话记录。
+
+超时请沿用原编号重试。收到 409 表示已生成，不能找回明文。到 [卡密后台](https://makeshift-dev.digitalleft.org/admin/redeem-codes) 核对批次 `mcp-<requestId>` 的使用情况。明文丢失且未兑换时，先禁用该批次再补发。已兑换权益不会因禁用卡密而撤销。
 
 ## 常见问题
 
