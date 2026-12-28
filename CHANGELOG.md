@@ -13,6 +13,7 @@
 
 ## [0.4.2] - 2026-12-28
 
+- Cloudflare 构建升级至 Next.js 16.5.3，沿用 Webpack 读取课程 Markdown。移除 Next.js 16 已取消的 `next lint` 命令。
 - 管理员可在 Agent 访问令牌页单独授权「发放新生卡密」，通过 MCP 的 `admin_issue_student_pass` 一次生成一张单次兑换的学员通行证。
 - 发卡与网页后台共用限流和批次管理。同一请求编号只生成一张卡，明文仅首次返回。详见 [MCP 发卡说明](docs/agents/mcp-agent-access.md)。
 
