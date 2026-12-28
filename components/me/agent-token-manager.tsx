@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
-type AgentAccessScope = "mcp:read" | "mcp:write" | "api:read" | "api:write";
+type AgentAccessScope = "mcp:read" | "mcp:write" | "api:read" | "api:write" | "admin:issue-pass";
 
 type AgentAccessTokenView = {
   id: string;
@@ -24,6 +24,7 @@ type CreateResponse = {
 
 type AgentTokenManagerProps = {
   initialTokens: AgentAccessTokenView[];
+  canIssuePasses: boolean;
 };
 
 type Notice = { kind: "ok" | "error"; text: string } | null;
@@ -39,11 +40,12 @@ const SCOPE_OPTIONS: Array<{
   { value: "mcp:write", label: "发帖和回帖", detail: "mcp:write" },
   { value: "api:read", label: "外部 API 读取", detail: "api:read" },
   { value: "api:write", label: "外部 API 写入", detail: "api:write" },
+  { value: "admin:issue-pass", label: "发放新生卡密", detail: "admin:issue-pass" },
 ];
 
 const DEFAULT_SCOPES: AgentAccessScope[] = ["mcp:read", "mcp:write"];
 
-export function AgentTokenManager({ initialTokens }: AgentTokenManagerProps) {
+export function AgentTokenManager({ initialTokens, canIssuePasses }: AgentTokenManagerProps) {
   const router = useRouter();
   const [tokens, setTokens] = useState(initialTokens);
   const [name, setName] = useState("我的 Agent");
@@ -195,7 +197,9 @@ export function AgentTokenManager({ initialTokens }: AgentTokenManagerProps) {
                 权限
               </legend>
               <div className="mt-2 grid gap-3 sm:grid-cols-2">
-                {SCOPE_OPTIONS.map((scope) => (
+                {SCOPE_OPTIONS.filter(
+                  (scope) => scope.value !== "admin:issue-pass" || canIssuePasses,
+                ).map((scope) => (
                   <label
                     key={scope.value}
                     className={`flex cursor-pointer items-start gap-3 border-2 p-3 transition-colors ${

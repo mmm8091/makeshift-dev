@@ -168,6 +168,13 @@ export async function hashAgentAuditValue(
   return hashWithAgentPepper(env, value);
 }
 
+export async function canIssueStudentPasses(
+  _env: CloudflareEnv,
+  _userId: string,
+): Promise<boolean> {
+  return false;
+}
+
 export async function createAgentAccessToken({
   env,
   userId,

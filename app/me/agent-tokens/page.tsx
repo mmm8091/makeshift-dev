@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { AgentTokenManager } from "@/components/me/agent-token-manager";
 import { createAuth } from "@/lib/auth";
-import { listAgentAccessTokens } from "@/lib/agent-access-tokens";
+import { canIssueStudentPasses, listAgentAccessTokens } from "@/lib/agent-access-tokens";
 
 export const metadata: Metadata = { title: "Agent 访问令牌" };
 
@@ -18,7 +18,10 @@ export default async function AgentTokensPage() {
     redirect("/login");
   }
 
-  const tokens = await listAgentAccessTokens(env, session.user.id);
+  const [tokens, canIssuePasses] = await Promise.all([
+    listAgentAccessTokens(env, session.user.id),
+    canIssueStudentPasses(env, session.user.id),
+  ]);
 
-  return <AgentTokenManager initialTokens={tokens} />;
+  return <AgentTokenManager initialTokens={tokens} canIssuePasses={canIssuePasses} />;
 }
